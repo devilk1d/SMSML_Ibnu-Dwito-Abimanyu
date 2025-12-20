@@ -1,8 +1,7 @@
+pandas
+scikit-learn
 mlflow
 dagshub
-pandas
-numpy
-scikit-learn
-joblib
 matplotlib
 seaborn
+joblib

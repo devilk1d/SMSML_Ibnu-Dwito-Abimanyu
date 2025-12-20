@@ -1,0 +1,7 @@
+model_type: RandomForestClassifier
+best_params: {'max_depth': None, 'min_samples_split': 5, 'n_estimators': 200}
+cv_score: 0.9836781609195402
+test_accuracy: 0.9816176470588235
+training_samples: 4350
+test_samples: 1088
+features: 3000

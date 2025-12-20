@@ -1,0 +1,73 @@
+# Prometheus Configuration for Spam Email Detection Model Monitoring
+
+global:
+  scrape_interval: 15s      # Scrape metrics every 15 seconds
+  evaluation_interval: 15s  # Evaluate rules every 15 seconds
+  external_labels:
+    monitor: 'spam-detection-monitor'
+    environment: 'production'
+    project: 'devilk1d-spam-detector'
+
+# Alertmanager configuration (optional)
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          # - 'localhost:9093'  # Uncomment if using Alertmanager
+
+# Load rules once and periodically evaluate them
+rule_files:
+  # - "alert_rules.yml"  # Uncomment if you have alert rules file
+
+# Scrape configurations
+scrape_configs:
+  # Scrape Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'prometheus'
+          
+  # Scrape ML Model Metrics (Custom Exporter)
+  - job_name: 'spam_model_exporter'
+    scrape_interval: 10s  # More frequent for ML metrics
+    static_configs:
+      - targets: ['localhost:8000']
+        labels:
+          service: 'spam-model'
+          model_version: 'v1.0'
+          model_type: 'RandomForestClassifier'
+          
+  # Scrape MLflow Metrics (if running)
+  - job_name: 'mlflow'
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['localhost:5000']
+        labels:
+          service: 'mlflow'
+    metrics_path: '/metrics'
+    scheme: 'http'
+    
+  # Scrape Node Exporter (System Metrics)
+  - job_name: 'node_exporter'
+    scrape_interval: 15s
+    static_configs:
+      - targets: ['localhost:9100']
+        labels:
+          service: 'node-exporter'
+          
+  # Scrape Docker Container Metrics (if using Docker)
+  - job_name: 'docker'
+    scrape_interval: 15s
+    static_configs:
+      - targets: ['localhost:9323']
+        labels:
+          service: 'docker'
+
+# Storage configuration
+storage:
+  tsdb:
+    path: /prometheus
+    retention:
+      time: 15d  # Keep data for 15 days
+      size: 10GB # Maximum storage size

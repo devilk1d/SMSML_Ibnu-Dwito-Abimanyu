@@ -1,0 +1,20 @@
+artifact_path: spam_model_rf
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.12.0
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.8.0
+mlflow_version: 2.19.0
+model_size_bytes: 8987853
+model_uuid: 310f40d4bf3548d8a355adef5fc9903c
+run_id: 9bb1dc53142e475688239e32a691d144
+utc_time_created: '2025-12-20 07:07:54.212699'

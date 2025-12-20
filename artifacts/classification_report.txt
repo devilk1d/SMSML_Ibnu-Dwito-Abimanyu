@@ -1,0 +1,16 @@
+Classification Report - Spam Email Detection
+==================================================
+
+              precision    recall  f1-score   support
+
+           0       0.99      0.99      0.99       766
+           1       0.97      0.97      0.97       322
+
+    accuracy                           0.98      1088
+   macro avg       0.98      0.98      0.98      1088
+weighted avg       0.98      0.98      0.98      1088
+
+
+Best Parameters: {'max_depth': None, 'min_samples_split': 5, 'n_estimators': 200}
+Best CV Score: 0.9837
+Test Accuracy: 0.9816
