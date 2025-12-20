@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/DATA/Kuliah/Asah/Project/SMSML_Ibnu-Dwito-Abimanyu/mlruns/0/ced268cde59548feb0948ba30d9d80a5/artifacts
+end_time: 1766228224789
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: ced268cde59548feb0948ba30d9d80a5
+run_name: RandomForest_Autolog_Training
+run_uuid: ced268cde59548feb0948ba30d9d80a5
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766228181493
+status: 3
+tags: []
+user_id: abima

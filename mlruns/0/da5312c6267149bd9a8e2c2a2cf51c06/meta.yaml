@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/DATA/Kuliah/Asah/Project/SMSML_Ibnu-Dwito-Abimanyu/mlruns/0/da5312c6267149bd9a8e2c2a2cf51c06/artifacts
+end_time: 1766228223796
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: da5312c6267149bd9a8e2c2a2cf51c06
+run_name: sassy-snipe-487
+run_uuid: da5312c6267149bd9a8e2c2a2cf51c06
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766228181493
+status: 3
+tags: []
+user_id: abima

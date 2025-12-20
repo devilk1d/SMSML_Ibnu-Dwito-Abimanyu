@@ -1,13 +1,9 @@
-"""
-Prometheus Exporter for Spam Email Detection Model
-Exports custom metrics for monitoring model performance
-"""
-
 from prometheus_client import start_http_server, Counter, Histogram, Gauge, Info
 import time
 import random
 import psutil
 import os
+import requests
 
 # Model Information
 model_info = Info('spam_model_info', 'Information about the spam detection model')
@@ -108,22 +104,44 @@ uptime_seconds = Gauge(
     'Model service uptime in seconds'
 )
 
+api_response_time = Gauge(
+    'api_response_time_seconds',
+    'Last API response time'
+)
+
 
 class MetricsCollector:
-    """Collect and update metrics"""
+    """Collect and update metrics using REST API"""
     
-    def __init__(self):
+    def __init__(self, api_url='http://localhost:5000/invocations'):
         self.start_time = time.time()
         self.spam_count = 0
         self.ham_count = 0
         self.total_predictions = 0
         self.total_errors = 0
+        self.api_url = api_url
         
         # Initialize model metrics
         model_accuracy.set(0.96)  # Set from training results
         feature_count.set(3000)
         training_samples.set(4000)
         model_health.set(1)
+        
+        # Check API health
+        self.check_api()
+    
+    def check_api(self):
+        """Check if model serving API is available"""
+        try:
+            ping_url = self.api_url.replace('/invocations', '/ping')
+            response = requests.get(ping_url, timeout=5)
+            if response.status_code == 200:
+                print(f"✓ Model API is healthy: {self.api_url}")
+                return True
+        except Exception as e:
+            print(f"⚠ Warning: Could not reach model API: {e}")
+            print(f"  Make sure model serving is running on {self.api_url}")
+            return False
     
     def update_system_metrics(self):
         """Update system resource metrics"""
@@ -140,6 +158,54 @@ class MetricsCollector:
             uptime_seconds.set(time.time() - self.start_time)
         except Exception as e:
             print(f"Error updating system metrics: {e}")
+    
+    def predict_via_api(self, text):
+        """Make prediction via REST API"""
+        try:
+            # Prepare payload
+            payload = {
+                "dataframe_split": {
+                    "columns": ["clean_text"],
+                    "data": [[text]]
+                }
+            }
+            
+            # Make request
+            start_time = time.time()
+            response = requests.post(
+                self.api_url,
+                json=payload,
+                headers={'Content-Type': 'application/json'},
+                timeout=10
+            )
+            latency = time.time() - start_time
+            
+            # Update API response time
+            api_response_time.set(latency)
+            
+            if response.status_code == 200:
+                predictions = response.json()
+                pred = predictions['predictions'][0] if 'predictions' in predictions else predictions[0]
+                
+                # Determine label and confidence
+                if isinstance(pred, (int, float)):
+                    prediction_type = 'spam' if pred >= 0.5 else 'ham'
+                    confidence = float(pred) if pred >= 0.5 else 1 - float(pred)
+                elif isinstance(pred, list):
+                    spam_prob = pred[1] if len(pred) > 1 else pred[0]
+                    prediction_type = 'spam' if spam_prob >= 0.5 else 'ham'
+                    confidence = spam_prob if spam_prob >= 0.5 else 1 - spam_prob
+                else:
+                    prediction_type = 'spam'
+                    confidence = 0.8
+                
+                return prediction_type, confidence, latency
+            else:
+                return None, None, latency
+                
+        except Exception as e:
+            print(f"API error: {e}")
+            return None, None, 0
     
     def record_prediction(self, prediction_type, confidence, latency):
         """Record a prediction event"""
@@ -176,7 +242,6 @@ class MetricsCollector:
         
     def update_prediction_rate(self):
         """Calculate and update prediction rate"""
-        # Simple moving average over last minute
         uptime = time.time() - self.start_time
         if uptime >= 60:
             rate = (self.total_predictions / uptime) * 60
@@ -186,7 +251,6 @@ class MetricsCollector:
     
     def check_model_health(self):
         """Check model health status"""
-        # Simple health check based on error rate
         total = self.total_predictions
         if total > 100:
             error_rate = self.total_errors / total if total > 0 else 0
@@ -195,13 +259,83 @@ class MetricsCollector:
             else:
                 model_health.set(1)
         else:
-            model_health.set(1)  # Healthy by default
+            model_health.set(1)
 
 
-def simulate_predictions(collector):
-    """Simulate model predictions for demo purposes"""
-    print("Starting prediction simulation...")
-    print("Generating metrics... (Press Ctrl+C to stop)")
+def simulate_predictions_with_api(collector):
+    """Simulate model predictions using REST API"""
+    print("Starting prediction simulation via REST API...")
+    print("Generating metrics... (Press Ctrl+C to stop)\n")
+    
+    # Sample texts for testing
+    sample_texts = [
+        "Congratulations! You've won a prize!",
+        "Meeting at 3pm tomorrow",
+        "URGENT: Click here now!!!",
+        "Please review the document",
+        "Free money! Act now!",
+        "Project update for Monday",
+        "Your account needs verification",
+        "Thanks for your help yesterday"
+    ]
+    
+    iteration = 0
+    while True:
+        try:
+            iteration += 1
+            
+            # Select random text
+            text = random.choice(sample_texts)
+            
+            # Simulate active requests
+            active_requests.inc()
+            
+            # Make prediction via API
+            prediction_type, confidence, latency = collector.predict_via_api(text)
+            
+            if prediction_type:
+                # Record the prediction
+                collector.record_prediction(prediction_type, confidence, latency)
+                
+                # Simulate HTTP request
+                status = '200'
+                collector.record_request('POST', '/predict', status)
+            else:
+                # Record error
+                collector.record_error('api_error')
+                collector.record_request('POST', '/predict', '500')
+            
+            active_requests.dec()
+            
+            # Randomly simulate other errors (2% rate)
+            if random.random() < 0.02:
+                error_type = random.choice(['validation_error', 'timeout_error'])
+                collector.record_error(error_type)
+            
+            # Update metrics
+            collector.update_system_metrics()
+            collector.update_prediction_rate()
+            collector.check_model_health()
+            
+            # Print status every 10 iterations
+            if iteration % 10 == 0:
+                print(f"[{time.strftime('%H:%M:%S')}] Iteration {iteration}: "
+                      f"Predictions={collector.total_predictions}, "
+                      f"Spam={collector.spam_count}, Ham={collector.ham_count}, "
+                      f"Errors={collector.total_errors}")
+            
+            # Wait before next prediction
+            time.sleep(random.uniform(1.0, 3.0))
+            
+        except Exception as e:
+            print(f"Error in simulation loop: {e}")
+            time.sleep(1)
+
+
+def simulate_predictions_offline(collector):
+    """Simulate predictions without API (offline mode)"""
+    print("Starting prediction simulation (offline mode)...")
+    print("Generating metrics without API calls... (Press Ctrl+C to stop)\n")
     
     iteration = 0
     while True:
@@ -209,7 +343,7 @@ def simulate_predictions(collector):
             iteration += 1
             
             # Simulate a prediction
-            prediction_type = random.choice(['spam', 'spam', 'ham'])  # 66% spam
+            prediction_type = random.choice(['spam', 'spam', 'ham'])
             confidence = random.uniform(0.7, 0.99)
             latency = random.uniform(0.01, 0.5)
             
@@ -231,14 +365,15 @@ def simulate_predictions(collector):
             
             active_requests.dec()
             
-            # Update metrics every iteration
+            # Update metrics
             collector.update_system_metrics()
             collector.update_prediction_rate()
             collector.check_model_health()
             
             # Print status every 10 iterations
             if iteration % 10 == 0:
-                print(f"Iteration {iteration}: Total predictions={collector.total_predictions}, "
+                print(f"[{time.strftime('%H:%M:%S')}] Iteration {iteration}: "
+                      f"Predictions={collector.total_predictions}, "
                       f"Spam={collector.spam_count}, Ham={collector.ham_count}, "
                       f"Errors={collector.total_errors}")
             
@@ -251,16 +386,41 @@ def simulate_predictions(collector):
 
 
 if __name__ == '__main__':
-    # Start Prometheus metrics server on port 8000
+    import argparse
+    
+    parser = argparse.ArgumentParser(description='Prometheus Exporter for Spam Detection')
+    parser.add_argument(
+        '--api-url',
+        type=str,
+        default='http://localhost:5000/invocations',
+        help='MLflow model serving endpoint URL'
+    )
+    parser.add_argument(
+        '--mode',
+        type=str,
+        choices=['api', 'offline'],
+        default='offline',
+        help='Mode: api (use REST API) or offline (simulate without API)'
+    )
+    parser.add_argument(
+        '--port',
+        type=int,
+        default=8000,
+        help='Port for Prometheus metrics server'
+    )
+    
+    args = parser.parse_args()
+    
+    # Start Prometheus metrics server
     print("="*70)
     print("Prometheus Exporter for Spam Email Detection")
     print("="*70)
-    print("\nStarting Prometheus exporter on port 8000...")
+    print(f"\nStarting Prometheus exporter on port {args.port}...")
     
     try:
-        start_http_server(8000)
+        start_http_server(args.port)
         print("✓ Metrics server started successfully!")
-        print("\nMetrics available at: http://localhost:8000/metrics")
+        print(f"\nMetrics available at: http://localhost:{args.port}/metrics")
         print("\nAvailable metrics (16 total):")
         print("  1. spam_predictions_total")
         print("  2. http_requests_total")
@@ -278,13 +438,19 @@ if __name__ == '__main__':
         print(" 14. model_feature_count")
         print(" 15. model_training_samples")
         print(" 16. model_uptime_seconds")
-        print("\n" + "="*70)
+        print("\n" + "="*70 + "\n")
         
         # Initialize metrics collector
-        collector = MetricsCollector()
+        collector = MetricsCollector(api_url=args.api_url)
         
-        # Start simulating predictions
-        simulate_predictions(collector)
+        # Start simulation based on mode
+        if args.mode == 'api':
+            print(f"Mode: API-based simulation")
+            print(f"API Endpoint: {args.api_url}\n")
+            simulate_predictions_with_api(collector)
+        else:
+            print(f"Mode: Offline simulation (no API calls)\n")
+            simulate_predictions_offline(collector)
         
     except KeyboardInterrupt:
         print("\n\n" + "="*70)
@@ -296,6 +462,6 @@ if __name__ == '__main__':
     except Exception as e:
         print(f"\n✗ Error starting server: {e}")
         print("\nTroubleshooting:")
-        print("  1. Check if port 8000 is already in use")
-        print("  2. Try: netstat -ano | findstr :8000")
-        print("  3. Kill the process or use a different port")
+        print(f"  1. Check if port {args.port} is already in use")
+        print(f"  2. Try: netstat -ano | findstr :{args.port}")
+        print("  3. Kill the process or use a different port with --port")

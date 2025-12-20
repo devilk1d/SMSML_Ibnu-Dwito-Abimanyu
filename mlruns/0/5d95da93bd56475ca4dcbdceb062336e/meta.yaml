@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/DATA/Kuliah/Asah/Project/SMSML_Ibnu-Dwito-Abimanyu/mlruns/0/5d95da93bd56475ca4dcbdceb062336e/artifacts
+end_time: 1766228223796
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 5d95da93bd56475ca4dcbdceb062336e
+run_name: nebulous-gnat-352
+run_uuid: 5d95da93bd56475ca4dcbdceb062336e
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766228181493
+status: 3
+tags: []
+user_id: abima

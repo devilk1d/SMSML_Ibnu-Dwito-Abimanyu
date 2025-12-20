@@ -1,15 +1,6 @@
-"""
-Inference Script for Spam Email Detection with Prometheus Metrics
-Performs predictions and exports metrics for monitoring
-"""
-
-import mlflow
-import mlflow.sklearn
-import pandas as pd
-import numpy as np
-import joblib
+import requests
+import json
 import time
-import os
 from prometheus_client import start_http_server, Counter, Histogram, Gauge
 import logging
 
@@ -30,7 +21,7 @@ prediction_counter = Counter(
 inference_latency = Histogram(
     'inference_latency_seconds',
     'Inference latency in seconds',
-    buckets=[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5]
+    buckets=[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0]
 )
 
 inference_confidence = Gauge(
@@ -38,129 +29,48 @@ inference_confidence = Gauge(
     'Confidence score of last prediction'
 )
 
-model_loaded = Gauge(
-    'model_loaded_status',
-    'Model loading status (1=loaded, 0=not loaded)'
+api_errors = Counter(
+    'inference_api_errors_total',
+    'Total API errors',
+    ['error_type']
 )
 
 
-class SpamDetector:
-    """Spam Email Detection Inference Class"""
+class SpamDetectorAPI:
+    """Spam Email Detection using REST API"""
     
-    def __init__(self, model_path=None, vectorizer_path=None):
+    def __init__(self, api_url='http://localhost:5000/invocations'):
         """
-        Initialize the spam detector
+        Initialize the spam detector API client
         
         Args:
-            model_path: Path to saved model
-            vectorizer_path: Path to saved vectorizer
+            api_url: MLflow model serving endpoint
         """
-        self.model = None
-        self.vectorizer = None
-        self.model_path = model_path
-        self.vectorizer_path = vectorizer_path
-        
-        logger.info("Initializing Spam Detector...")
-        self.load_model()
+        self.api_url = api_url
+        logger.info(f"Initializing Spam Detector API Client...")
+        logger.info(f"API Endpoint: {self.api_url}")
+        self.check_api_health()
     
-    def load_model(self):
-        """Load model and vectorizer"""
+    def check_api_health(self):
+        """Check if API is reachable"""
         try:
-            # Option 1: Load from MLflow logged model
-            if self.model_path and 'runs:/' in str(self.model_path):
-                logger.info(f"Loading model from MLflow: {self.model_path}")
-                loaded = mlflow.sklearn.load_model(self.model_path)
-                
-                # MLflow might return model with vectorizer bundled
-                if hasattr(loaded, 'named_steps'):
-                    # It's a pipeline
-                    self.vectorizer = loaded.named_steps.get('tfidf', loaded.named_steps.get('vectorizer'))
-                    self.model = loaded.named_steps.get('classifier', loaded.named_steps.get('model'))
-                else:
-                    self.model = loaded
-                    
-            # Option 2: Load from MLflow served model directory
-            elif self.model_path and os.path.isdir(self.model_path):
-                logger.info(f"Loading from MLflow model directory: {self.model_path}")
-                
-                # Try to load model.pkl
-                model_file = os.path.join(self.model_path, 'model.pkl')
-                if os.path.exists(model_file):
-                    loaded = joblib.load(model_file)
-                    
-                    # Check if it's a pipeline or standalone model
-                    if hasattr(loaded, 'named_steps'):
-                        logger.info("Detected pipeline model")
-                        self.vectorizer = loaded.named_steps.get('tfidf', loaded.named_steps.get('vectorizer'))
-                        self.model = loaded.named_steps.get('classifier', loaded.named_steps.get('model'))
-                    else:
-                        # It's just the model, need separate vectorizer
-                        logger.info("Detected standalone model")
-                        self.model = loaded
-                        
-                        # Try to find vectorizer in artifacts
-                        vec_paths = [
-                            os.path.join(os.path.dirname(self.model_path), 'artifacts', 'tfidf_vectorizer.pkl'),
-                            os.path.join(os.path.dirname(self.model_path), 'tfidf_vectorizer.pkl'),
-                            'artifacts/tfidf_vectorizer.pkl'
-                        ]
-                        
-                        for vec_path in vec_paths:
-                            if os.path.exists(vec_path):
-                                logger.info(f"Loading vectorizer from: {vec_path}")
-                                self.vectorizer = joblib.load(vec_path)
-                                break
-                else:
-                    logger.error(f"Model file not found: {model_file}")
-            
-            # Option 3: Load model and vectorizer separately from files
-            elif self.model_path and os.path.isfile(self.model_path):
-                logger.info(f"Loading model from file: {self.model_path}")
-                loaded = joblib.load(self.model_path)
-                
-                # Check if it's a pipeline
-                if hasattr(loaded, 'named_steps'):
-                    logger.info("Detected pipeline model")
-                    self.vectorizer = loaded.named_steps.get('tfidf', loaded.named_steps.get('vectorizer'))
-                    self.model = loaded.named_steps.get('classifier', loaded.named_steps.get('model'))
-                else:
-                    self.model = loaded
-            
-            # Load vectorizer separately if provided and not yet loaded
-            if self.vectorizer_path and not self.vectorizer:
-                logger.info(f"Loading vectorizer from: {self.vectorizer_path}")
-                self.vectorizer = joblib.load(self.vectorizer_path)
-            
-            # Validation
-            if self.model and self.vectorizer:
-                model_loaded.set(1)
-                logger.info("✓ Model and vectorizer loaded successfully!")
-                logger.info(f"  Model type: {type(self.model).__name__}")
-                logger.info(f"  Vectorizer type: {type(self.vectorizer).__name__}")
-            elif self.model and not self.vectorizer:
-                model_loaded.set(0)
-                logger.error("✗ Model loaded but vectorizer is missing!")
-                logger.error("  Please provide vectorizer_path or ensure it's in artifacts folder")
-                raise ValueError("Vectorizer not found")
+            # Try to reach the endpoint
+            response = requests.get(
+                self.api_url.replace('/invocations', '/ping'),
+                timeout=5
+            )
+            if response.status_code == 200:
+                logger.info("✓ API is healthy and reachable")
             else:
-                model_loaded.set(0)
-                logger.error("✗ Failed to load model")
-                raise ValueError("Model not found")
-                
-        except Exception as e:
-            logger.error(f"Error loading model: {e}")
-            model_loaded.set(0)
-            raise
-    
-    def preprocess_text(self, text):
-        """Preprocess text for prediction"""
-        if isinstance(text, list):
-            return text
-        return [str(text)]
+                logger.warning(f"⚠ API returned status code: {response.status_code}")
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"⚠ Could not reach API: {e}")
+            logger.warning("  Make sure model serving is running:")
+            logger.warning("  mlflow models serve -m runs:/<RUN_ID>/spam_model_rf -p 5000")
     
     def predict(self, text):
         """
-        Make prediction on input text
+        Make prediction via REST API
         
         Args:
             text: Input text or list of texts
@@ -171,59 +81,88 @@ class SpamDetector:
         start_time = time.time()
         
         try:
-            # Preprocess
-            texts = self.preprocess_text(text)
+            # Prepare input data in MLflow format
+            if isinstance(text, str):
+                texts = [text]
+            else:
+                texts = text
             
-            # Vectorize
-            X = self.vectorizer.transform(texts)
+            # MLflow serving expects this format
+            payload = {
+                "dataframe_split": {
+                    "columns": ["clean_text"],
+                    "data": [[t] for t in texts]
+                }
+            }
             
-            # Predict
-            predictions = self.model.predict(X)
-            probabilities = self.model.predict_proba(X)
+            # Make API request
+            headers = {'Content-Type': 'application/json'}
+            response = requests.post(
+                self.api_url,
+                json=payload,
+                headers=headers,
+                timeout=10
+            )
             
-            # Get confidence (max probability)
-            confidences = np.max(probabilities, axis=1)
+            # Check response
+            if response.status_code != 200:
+                api_errors.labels(error_type=f'http_{response.status_code}').inc()
+                raise Exception(f"API returned status {response.status_code}: {response.text}")
+            
+            # Parse predictions
+            predictions = response.json()
+            predictions = predictions['predictions'] if 'predictions' in predictions else predictions
             
             # Record metrics
             latency = time.time() - start_time
             inference_latency.observe(latency)
             
             results = []
-            for pred, conf in zip(predictions, confidences):
-                label = 'spam' if pred == 1 else 'ham'
+            for pred in predictions:
+                # Determine label (assuming binary: 0=ham, 1=spam)
+                if isinstance(pred, (int, float)):
+                    label = 'spam' if pred >= 0.5 else 'ham'
+                    confidence = float(pred) if pred >= 0.5 else 1 - float(pred)
+                elif isinstance(pred, list):
+                    # If predictions are probabilities [ham_prob, spam_prob]
+                    spam_prob = pred[1] if len(pred) > 1 else pred[0]
+                    label = 'spam' if spam_prob >= 0.5 else 'ham'
+                    confidence = spam_prob if spam_prob >= 0.5 else 1 - spam_prob
+                else:
+                    label = str(pred)
+                    confidence = 1.0
+                
+                # Update metrics
                 prediction_counter.labels(prediction=label).inc()
-                inference_confidence.set(conf)
+                inference_confidence.set(confidence)
                 
                 results.append({
                     'label': label,
-                    'confidence': float(conf),
+                    'confidence': float(confidence),
                     'latency_seconds': latency
                 })
             
-            logger.info(f"Prediction completed: {results[0]['label']} "
+            logger.info(f"Prediction completed: {results[0]['label'].upper()} "
                        f"(confidence: {results[0]['confidence']:.4f})")
             
             return results[0] if len(results) == 1 else results
             
+        except requests.exceptions.Timeout:
+            api_errors.labels(error_type='timeout').inc()
+            logger.error("API request timeout")
+            raise
+        except requests.exceptions.ConnectionError:
+            api_errors.labels(error_type='connection_error').inc()
+            logger.error("Could not connect to API")
+            raise
         except Exception as e:
+            api_errors.labels(error_type='other').inc()
             logger.error(f"Prediction error: {e}")
             raise
-    
-    def predict_batch(self, texts):
-        """
-        Make predictions on batch of texts
-        
-        Args:
-            texts: List of texts
-            
-        Returns:
-            list: List of prediction results
-        """
-        return self.predict(texts)
 
 
-def test_model():
-    """Test the model with sample data"""
+def test_model_api(detector):
+    """Test the model API with sample data"""
     
     # Sample test cases
     test_cases = [
@@ -238,26 +177,36 @@ def test_model():
     ]
     
     logger.info("\n" + "="*70)
-    logger.info("Testing Spam Detection Model")
+    logger.info("Testing Spam Detection Model via REST API")
     logger.info("="*70)
     
+    success_count = 0
     for i, text in enumerate(test_cases, 1):
         logger.info(f"\nTest Case {i}:")
         logger.info(f"Text: {text[:60]}...")
         
-        result = detector.predict(text)
-        
-        logger.info(f"Prediction: {result['label'].upper()}")
-        logger.info(f"Confidence: {result['confidence']:.4f}")
-        logger.info(f"Latency: {result['latency_seconds']:.4f}s")
-        
-        time.sleep(0.5)  # Small delay between predictions
+        try:
+            result = detector.predict(text)
+            
+            logger.info(f"Prediction: {result['label'].upper()}")
+            logger.info(f"Confidence: {result['confidence']:.4f}")
+            logger.info(f"Latency: {result['latency_seconds']:.4f}s")
+            
+            success_count += 1
+            time.sleep(0.5)
+            
+        except Exception as e:
+            logger.error(f"Failed: {e}")
+    
+    logger.info(f"\n{'='*70}")
+    logger.info(f"Test Results: {success_count}/{len(test_cases)} successful")
+    logger.info("="*70)
 
 
-def interactive_mode():
+def interactive_mode(detector):
     """Interactive prediction mode"""
     logger.info("\n" + "="*70)
-    logger.info("Interactive Spam Detection")
+    logger.info("Interactive Spam Detection via REST API")
     logger.info("Type 'quit' to exit")
     logger.info("="*70 + "\n")
     
@@ -291,18 +240,12 @@ def interactive_mode():
 if __name__ == '__main__':
     import argparse
     
-    parser = argparse.ArgumentParser(description='Spam Email Detection Inference')
+    parser = argparse.ArgumentParser(description='Spam Email Detection Inference via REST API')
     parser.add_argument(
-        '--model-path',
+        '--api-url',
         type=str,
-        default='served_model/spam_model_rf',
-        help='Path to model directory or file (supports MLflow model URI)'
-    )
-    parser.add_argument(
-        '--vectorizer-path',
-        type=str,
-        default=None,
-        help='Path to TF-IDF vectorizer (optional if bundled with model)'
+        default='http://localhost:5000/invocations',
+        help='MLflow model serving endpoint URL'
     )
     parser.add_argument(
         '--metrics-port',
@@ -321,22 +264,22 @@ if __name__ == '__main__':
     args = parser.parse_args()
     
     # Start Prometheus metrics server
-    logger.info(f"Starting Prometheus metrics server on port {args.metrics_port}...")
+    logger.info("="*70)
+    logger.info("Spam Email Detection Inference Client")
+    logger.info("="*70)
+    logger.info(f"\nStarting Prometheus metrics server on port {args.metrics_port}...")
     start_http_server(args.metrics_port)
-    logger.info(f"Metrics available at http://localhost:{args.metrics_port}/metrics")
+    logger.info(f"✓ Metrics available at http://localhost:{args.metrics_port}/metrics\n")
     
-    # Initialize detector
+    # Initialize API client
     try:
-        detector = SpamDetector(
-            model_path=args.model_path,
-            vectorizer_path=args.vectorizer_path
-        )
+        detector = SpamDetectorAPI(api_url=args.api_url)
         
         # Run based on mode
         if args.mode == 'test':
-            test_model()
+            test_model_api(detector)
         else:
-            interactive_mode()
+            interactive_mode(detector)
         
         logger.info("\nInference completed. Metrics still available for scraping.")
         logger.info("Press Ctrl+C to stop the metrics server.")
@@ -349,9 +292,12 @@ if __name__ == '__main__':
             logger.info("\nShutting down...")
             
     except Exception as e:
-        logger.error(f"Failed to initialize detector: {e}")
+        logger.error(f"Failed to initialize API client: {e}")
         logger.error("\nTroubleshooting:")
-        logger.error("1. Check if model path is correct")
-        logger.error("2. Ensure vectorizer is in artifacts/ folder or provide --vectorizer-path")
-        logger.error("3. Verify model was saved properly during training")
+        logger.error("1. Make sure model serving is running:")
+        logger.error("   mlflow models serve -m runs:/<RUN_ID>/spam_model_rf -p 5000")
+        logger.error("2. Or use Docker:")
+        logger.error("   docker run -p 5000:5000 devilk1d/spam-email-detector:latest")
+        logger.error("3. Check if API URL is correct")
+        logger.error("4. Verify port 5000 is accessible")
         exit(1)

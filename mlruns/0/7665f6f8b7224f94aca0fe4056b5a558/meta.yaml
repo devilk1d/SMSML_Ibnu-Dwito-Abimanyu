@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/DATA/Kuliah/Asah/Project/SMSML_Ibnu-Dwito-Abimanyu/mlruns/0/7665f6f8b7224f94aca0fe4056b5a558/artifacts
+end_time: 1766228223796
+entry_point_name: ''
+experiment_id: '0'
+lifecycle_stage: active
+run_id: 7665f6f8b7224f94aca0fe4056b5a558
+run_name: receptive-pig-193
+run_uuid: 7665f6f8b7224f94aca0fe4056b5a558
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1766228181493
+status: 3
+tags: []
+user_id: abima
